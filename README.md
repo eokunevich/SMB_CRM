@@ -137,3 +137,18 @@ smb_os/
 - **Analytics:** pandas, SciPy, VADER Sentiment
 - **Frontend:** Vanilla HTML, CSS, JavaScript (Material Design 3 styling)
 - **Packaging:** PyInstaller (`run.exe`)
+
+---
+
+## License & Commercial Inquiries
+
+**Copyright © 2026 Eric Okunevich. All Rights Reserved.**
+
+This repository is **proprietary and source-available for viewing and review only** (not open source). You may browse and evaluate the code on GitHub, provided you give clear attribution to **Eric Okunevich**, but you may **not** copy, run in production, modify, redistribute, or use any part of this software commercially without a separate **paid written license**.
+
+See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full terms.
+
+To purchase a license or discuss commercial use, partnerships, or custom development, contact:
+
+- **Eric Okunevich** — [eokunevich@gmail.com](mailto:eokunevich@gmail.com)
+

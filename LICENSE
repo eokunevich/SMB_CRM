@@ -1,0 +1,48 @@
+PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED (VIEW / REVIEW ONLY)
+
+Copyright (c) 2026 Eric Okunevich
+All Rights Reserved.
+
+1. Ownership & Attribution
+This repository, including all source code, documentation, UI designs,
+algorithms, scoring logic, database schemas, and associated files
+(collectively, the "Software"), is the exclusive intellectual property of
+Eric Okunevich ("Author"). Any reference to, citation of, or authorized
+demonstration of the Software must give clear credit and attribution to
+Eric Okunevich.
+
+2. Limited Permission to View / Review
+Subject to the restrictions below, the Author grants you a limited,
+non-exclusive, non-transferable, revocable permission solely to view and
+read the Software on GitHub for personal evaluation, code review, or
+licensing assessment.
+
+3. Restrictions — No Unauthorized Use
+Except as expressly authorized in writing through a separate paid license
+agreement executed by the Author, you may NOT:
+  a. Copy, clone for reuse, install, deploy, host, or execute the Software
+     (in whole or in part) for personal, internal business, or commercial use.
+  b. Modify, adapt, translate, reverse-engineer, or create derivative works
+     based on the Software.
+  c. Sell, rent, lease, sublicense, redistribute, publish, or otherwise
+     transfer the Software or any portion of it to any third party.
+  d. Remove, alter, or obscure any copyright, attribution, or license notices.
+
+4. Commercial Licensing
+To request a paid license for personal, business, or commercial use—or to
+discuss custom development or partnerships—please contact:
+
+  Eric Okunevich
+  Email: eokunevich@gmail.com
+
+5. No Warranty & Limitation of Liability
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+6. Reservation of Rights
+All rights not expressly granted in this License are reserved by Eric
+Okunevich. No rights are granted by implication, estoppel, or otherwise.
