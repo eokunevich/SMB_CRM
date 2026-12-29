@@ -178,9 +178,175 @@ function changeRole() {
     switchTab(activeTab);
 }
 
-// --- Dashboard & Analytics ---
+// --- Dashboard & Analytics (Interactive Manage by Exception) ---
+let trendMonths = 6;
+let currentDrilldown = null; // { metric, title, rows, exceptionsOnly, accountData, isAccount }
+
 async function loadAnalytics() {
-    await Promise.all([loadAccountHealth(), loadScoreboard(), loadCorrelations()]);
+    await Promise.all([
+        loadExceptions(),
+        loadScoreboard(),
+        loadTrends(),
+        loadAccountHealth(),
+        loadCorrelations(),
+    ]);
+}
+
+function setTrendMonths(months) {
+    trendMonths = months;
+    document.querySelectorAll("#trend-window-toggle button").forEach(b => {
+        b.classList.toggle("active", parseInt(b.getAttribute("data-months")) === months);
+    });
+    const lbl = document.getElementById("trends-window-label");
+    if (lbl) lbl.innerText = `(Last ${months} Months)`;
+    loadTrends();
+}
+
+async function loadExceptions() {
+    const data = await fetchWithAuth(`${API_BASE}/analytics/exceptions`);
+    if (!data) return;
+    document.getElementById("exc-accounts").innerText = data.at_risk_accounts;
+    document.getElementById("exc-orders").innerText = data.overdue_orders;
+    document.getElementById("exc-tickets").innerText = data.critical_tickets;
+    document.getElementById("exc-deals").innerText = data.at_risk_deals;
+    document.getElementById("exc-projects").innerText = data.at_risk_projects;
+    document.getElementById("exc-leads").innerText = data.low_score_leads;
+    const pill = document.getElementById("exc-total-pill");
+    if (pill) pill.innerText = `${data.total_exceptions} total exceptions`;
+}
+
+function renderDelta(elId, deltaInfo, suffix = "") {
+    const el = document.getElementById(elId);
+    if (!el || !deltaInfo) return;
+    const arrow = deltaInfo.direction === "up" ? "▲" : deltaInfo.direction === "down" ? "▼" : "●";
+    const sign = deltaInfo.delta > 0 ? "+" : "";
+    el.innerText = `${arrow} ${sign}${deltaInfo.delta}${suffix}`;
+    el.className = `trend-delta delta-${deltaInfo.sentiment || "neutral"}`;
+    el.title = deltaInfo.previous !== null ? `Current: ${deltaInfo.current}${suffix} vs Previous Month: ${deltaInfo.previous}${suffix}` : "No prior month comparison";
+}
+
+function renderSparkline(containerId, values, color = "#006494") {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const pts = (values || []).map((v, i) => ({ i, v: v === null || v === undefined ? null : Number(v) })).filter(p => p.v !== null);
+    if (pts.length < 2) {
+        el.innerHTML = `<div style="font-size:0.7rem;color:#94a3b8;padding-top:8px;">Insufficient trend history</div>`;
+        return;
+    }
+    const w = 160, h = 28, pad = 3;
+    const minV = Math.min(...pts.map(p => p.v));
+    const maxV = Math.max(...pts.map(p => p.v));
+    const span = maxV - minV || 1;
+    const maxI = Math.max(1, (values.length - 1));
+    const coords = pts.map(p => {
+        const x = pad + (p.i / maxI) * (w - pad * 2);
+        const y = h - pad - ((p.v - minV) / span) * (h - pad * 2);
+        return [x, y, p.v];
+    });
+    const pathD = coords.map((c, idx) => `${idx === 0 ? "M" : "L"}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
+    const areaD = `${pathD} L${coords[coords.length - 1][0].toFixed(1)},${h} L${coords[0][0].toFixed(1)},${h} Z`;
+    const last = coords[coords.length - 1];
+    el.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+            <path d="${areaD}" fill="${color}" fill-opacity="0.12"></path>
+            <path d="${pathD}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.8" fill="${color}"></circle>
+        </svg>
+    `;
+}
+
+function renderBarLineChart(containerId, labels, barVals, lineVals, lineColor, barLabelPrefix = "", lineSuffix = "") {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    if (!labels || !labels.length) {
+        el.innerHTML = `<div style="font-size:0.8rem;color:#94a3b8;padding:40px 0;text-align:center;">No trend data available</div>`;
+        return;
+    }
+    const w = 440, h = 155, padL = 38, padR = 36, padT = 14, padB = 26;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const n = labels.length;
+    const maxBar = Math.max(1, ...barVals.map(v => Number(v) || 0));
+    const validLine = lineVals.filter(v => v !== null && v !== undefined).map(Number);
+    const maxLine = lineSuffix === "%" || lineSuffix === "" && validLine.every(v => v <= 100 && v >= 0)
+        ? 100
+        : Math.max(1, ...validLine, maxBar);
+    const fmtCompact = (v) => v >= 1000000 ? `${(v / 1000000).toFixed(1)}M` : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${Math.round(v)}`;
+
+    let barsSvg = "";
+    let labelsSvg = "";
+    const slotW = plotW / n;
+    const barW = Math.max(8, Math.min(28, slotW * 0.56));
+    const linePts = [];
+
+    for (let i = 0; i < n; i++) {
+        const bv = Number(barVals[i]) || 0;
+        const bh = (bv / maxBar) * plotH;
+        const bx = padL + i * slotW + (slotW - barW) / 2;
+        const by = padT + plotH - bh;
+        const cx = padL + i * slotW + slotW / 2;
+        barsSvg += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="#006494" fill-opacity="0.22"><title>${esc(labels[i])}: ${barLabelPrefix}${Math.round(bv).toLocaleString()}</title></rect>`;
+
+        if (n <= 8 || i % 2 === 0 || i === n - 1) {
+            labelsSvg += `<text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(labels[i])}</text>`;
+        }
+
+        if (lineVals[i] !== null && lineVals[i] !== undefined) {
+            const lv = Number(lineVals[i]);
+            const ly = padT + plotH - (Math.min(lv, maxLine) / maxLine) * plotH;
+            linePts.push({ x: cx, y: ly, v: lv, lbl: labels[i] });
+        }
+    }
+
+    let lineSvg = "";
+    if (linePts.length >= 2) {
+        const d = linePts.map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        lineSvg += `<path d="${d}" fill="none" stroke="${lineColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>`;
+    }
+    linePts.forEach(p => {
+        const titleVal = barLabelPrefix && lineColor === "#16a34a" ? `${barLabelPrefix}${Math.round(p.v).toLocaleString()}` : `${p.v}${lineSuffix}`;
+        lineSvg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="${lineColor}" stroke="white" stroke-width="1"><title>${esc(p.lbl)}: ${titleVal}</title></circle>`;
+    });
+
+    const gridSvg = `
+        <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#e2e8f0" stroke-dasharray="3,3"></line>
+        <line x1="${padL}" y1="${padT + plotH / 2}" x2="${w - padR}" y2="${padT + plotH / 2}" stroke="#e2e8f0" stroke-dasharray="3,3"></line>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#cbd5e1"></line>
+        <text x="${padL - 5}" y="${padT + 4}" text-anchor="end" font-size="9" fill="#64748b">${barLabelPrefix}${fmtCompact(maxBar)}</text>
+        <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" font-size="9" fill="#64748b">0</text>
+        <text x="${w - padR + 5}" y="${padT + 4}" text-anchor="start" font-size="9" fill="${lineColor}">${lineColor === "#16a34a" ? barLabelPrefix + fmtCompact(maxLine) : Math.round(maxLine) + lineSuffix}</text>
+        <text x="${w - padR + 5}" y="${padT + plotH}" text-anchor="start" font-size="9" fill="${lineColor}">0</text>
+    `;
+
+    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">${gridSvg}${barsSvg}${lineSvg}${labelsSvg}</svg>`;
+}
+
+async function loadTrends() {
+    const data = await fetchWithAuth(`${API_BASE}/analytics/trends?months=${trendMonths}`);
+    if (!data || !data.series) return;
+    const { labels, series } = data;
+
+    // Sparklines & MoM deltas on scoreboard cards
+    renderDelta("delta-leads", series.leads.delta_score);
+    renderSparkline("spark-leads", series.leads.avg_scores, "#006494");
+
+    renderDelta("delta-deals", series.deals.delta_score, "%");
+    renderSparkline("spark-deals", series.deals.avg_scores, "#16a34a");
+
+    renderDelta("delta-tickets", series.tickets.delta_score);
+    renderSparkline("spark-tickets", series.tickets.avg_scores, "#dc2626");
+
+    renderDelta("delta-projects", series.projects.delta_score);
+    renderSparkline("spark-projects", series.projects.avg_scores, "#0284c7");
+
+    renderDelta("delta-orders", series.orders.delta_score);
+    renderSparkline("spark-orders", series.orders.avg_scores, "#d97706");
+
+    // 4 Trend Charts
+    renderBarLineChart("chart-deals", labels, series.deals.values, series.deals.won_values, "#16a34a", "$", "");
+    renderBarLineChart("chart-leads", labels, series.leads.counts, series.leads.avg_scores, "#006494", "", "");
+    renderBarLineChart("chart-tickets", labels, series.tickets.counts, series.tickets.avg_scores, "#dc2626", "", "");
+    renderBarLineChart("chart-orders", labels, series.orders.values, series.orders.avg_scores, "#d97706", "$", "");
 }
 
 async function loadAccountHealth() {
@@ -208,16 +374,16 @@ async function loadScoreboard() {
     const summary = await fetchWithAuth(`${API_BASE}/analytics/summary`);
     if (!summary) return;
     document.getElementById("summary-lead-score").innerText = summary.scores.avg_lead_score;
-    document.getElementById("summary-lead-count").innerText = `${summary.counts.leads} leads`;
+    document.getElementById("summary-lead-count").innerText = `${summary.counts.leads} leads • Click to inspect`;
 
     document.getElementById("summary-win-prob").innerText = `${summary.scores.avg_win_probability}%`;
     document.getElementById("summary-deal-count").innerText = `${summary.counts.deals} deals ($${Math.round(summary.totals.pipeline_value).toLocaleString()})`;
 
     document.getElementById("summary-urgency").innerText = summary.scores.avg_ticket_urgency;
-    document.getElementById("summary-ticket-count").innerText = `${summary.counts.tickets} tickets`;
+    document.getElementById("summary-ticket-count").innerText = `${summary.counts.tickets} tickets • Click to inspect`;
 
     document.getElementById("summary-project-health").innerText = summary.scores.avg_project_health;
-    document.getElementById("summary-project-count").innerText = `${summary.counts.projects} projects`;
+    document.getElementById("summary-project-count").innerText = `${summary.counts.projects} projects • Click to inspect`;
 
     document.getElementById("summary-order-score").innerText = summary.scores.avg_order_score;
     document.getElementById("summary-order-count").innerText = `${summary.counts.orders} orders ($${Math.round(summary.totals.orders_value).toLocaleString()})`;
@@ -227,16 +393,301 @@ async function loadCorrelations() {
     const list = document.getElementById("insights-list");
     list.innerHTML = "<li>Loading insights...</li>";
     const data = await fetchWithAuth(`${API_BASE}/analytics/correlations`);
-    if (data && data.insights) {
+    if (data && (data.items || data.insights)) {
         list.innerHTML = "";
-        data.insights.forEach(insight => {
+        const items = data.items || data.insights.map(t => ({ text: t, drilldown_metric: "deals" }));
+        items.forEach(item => {
             const li = document.createElement("li");
-            li.innerHTML = `<span class="material-icons-outlined" style="vertical-align: middle; font-size: 18px; color: var(--md-sys-color-primary); margin-right: 6px;">auto_awesome</span> ${esc(insight)}`;
+            li.className = "clickable-insight";
+            li.onclick = () => openDrilldown(item.drilldown_metric || "deals", false);
+            li.innerHTML = `<span class="material-icons-outlined" style="vertical-align: middle; font-size: 18px; color: var(--md-sys-color-primary); margin-right: 6px;">auto_awesome</span> ${esc(item.text)} <span style="float:right; color:var(--md-sys-color-primary); font-size:0.78rem; font-weight:500;">View data &rarr;</span>`;
             list.appendChild(li);
         });
     } else {
         list.innerHTML = "<li>Failed to load insights or permission denied for this role.</li>";
     }
+}
+
+// --- Drill-Down Modal Logic ---
+async function openDrilldown(metric, exceptionsOnly = false) {
+    currentDrilldown = { metric, title: metric, rows: [], exceptionsOnly, isAccount: false };
+    document.getElementById("drilldown-controls").style.display = "flex";
+    document.getElementById("drilldown-search").value = "";
+    document.querySelectorAll("#drilldown-filter-toggle button").forEach(b => {
+        b.classList.toggle("active", (b.getAttribute("data-mode") === "exc") === exceptionsOnly);
+    });
+    document.getElementById("drilldown-modal").classList.add("show");
+    document.getElementById("drilldown-body").innerHTML = `<div style="padding:20px;">Loading records...</div>`;
+
+    const modBtn = document.getElementById("drilldown-open-module");
+    modBtn.style.display = metric === "at_risk_accounts" ? "none" : "inline-block";
+
+    await fetchDrilldownData();
+}
+
+async function fetchDrilldownData() {
+    if (!currentDrilldown || currentDrilldown.isAccount) return;
+    const { metric, exceptionsOnly } = currentDrilldown;
+    const url = `${API_BASE}/analytics/drilldown/${metric}?exceptions_only=${exceptionsOnly ? "true" : "false"}`;
+    const data = await fetchWithAuth(url);
+    if (!data) {
+        document.getElementById("drilldown-body").innerHTML = `<div style="padding:20px;">Permission denied or error loading drill-down.</div>`;
+        return;
+    }
+    currentDrilldown.title = data.title || metric;
+    currentDrilldown.rows = data.rows || [];
+
+    // Sync into recordCache so clicking any row opens the full editable Detail Modal
+    if (metric === "leads") recordCache.leads = currentDrilldown.rows;
+    if (metric === "deals") recordCache.deals = currentDrilldown.rows;
+    if (metric === "tickets") recordCache.tickets = currentDrilldown.rows;
+    if (metric === "projects") recordCache.projects = currentDrilldown.rows;
+    if (metric === "orders") recordCache.invoices = currentDrilldown.rows;
+
+    renderDrilldownRows();
+}
+
+function setDrilldownExceptionFilter(exceptionsOnly) {
+    if (!currentDrilldown || currentDrilldown.isAccount) return;
+    currentDrilldown.exceptionsOnly = exceptionsOnly;
+    document.querySelectorAll("#drilldown-filter-toggle button").forEach(b => {
+        b.classList.toggle("active", (b.getAttribute("data-mode") === "exc") === exceptionsOnly);
+    });
+    fetchDrilldownData();
+}
+
+function renderDrilldownRows() {
+    if (!currentDrilldown || currentDrilldown.isAccount) return;
+    const { metric, title, rows, exceptionsOnly } = currentDrilldown;
+    const q = (document.getElementById("drilldown-search").value || "").toLowerCase().trim();
+    const filtered = q ? rows.filter(r => JSON.stringify(r).toLowerCase().includes(q)) : rows;
+
+    document.getElementById("drilldown-title").innerText = `${title} ${exceptionsOnly ? "(Exceptions Only)" : "(All Records)"}`;
+    document.getElementById("drilldown-subtitle").innerText = `Showing ${filtered.length} of ${rows.length} record(s) sorted worst-first. Click any row to edit & re-score.`;
+
+    const body = document.getElementById("drilldown-body");
+    if (!filtered.length) {
+        body.innerHTML = `<div class="drilldown-note">No matching records found. ${exceptionsOnly ? "Great news — zero exceptions in this category!" : ""}</div>`;
+        return;
+    }
+
+    let summaryHtml = `<div class="drilldown-summary-bar"><span class="summary-pill">${filtered.length} records</span>`;
+    let headHtml = "";
+    let bodyHtml = "";
+
+    if (metric === "at_risk_accounts") {
+        const avgH = (filtered.reduce((s, r) => s + r.health_score, 0) / filtered.length).toFixed(1);
+        summaryHtml += `<span class="summary-pill">Avg Health: ${avgH}</span>`;
+        headHtml = `<tr><th>ID</th><th>Health</th><th>Churn %</th><th>Account</th><th>Industry</th><th>Open Tkt</th><th>Overdue</th><th>Exception Driver</th></tr>`;
+        bodyHtml = filtered.map(r => `
+            <tr onclick="inspectAccountFromDrilldown(${r.account_id})">
+                <td>${r.account_id}</td>
+                <td>${scoreBadge(r.health_score)}</td>
+                <td>${r.churn_probability_pct}%</td>
+                <td><b>${esc(r.account_name)}</b></td>
+                <td>${esc(r.industry || "-")} (${r.employee_count})</td>
+                <td>${r.open_tickets}</td>
+                <td>${r.overdue_orders}</td>
+                <td>${esc(r.exception_reason)}</td>
+            </tr>
+        `).join("");
+    } else if (metric === "leads") {
+        const avg = (filtered.reduce((s, r) => s + (r.lead_score || 0), 0) / filtered.length).toFixed(1);
+        summaryHtml += `<span class="summary-pill">Avg Lead Score: ${avg}</span>`;
+        headHtml = `<tr><th>ID</th><th>Score</th><th>Email</th><th>Account</th><th>Stage</th><th>Source</th><th>Notes</th></tr>`;
+        bodyHtml = filtered.map(r => `
+            <tr onclick="openDetailModal('marketing', ${r.id})">
+                <td>${r.id}</td>
+                <td>${scoreBadge(r.lead_score)}</td>
+                <td><b>${esc(r.email)}</b></td>
+                <td>${esc(r.account_name || "#" + r.account_id)}</td>
+                <td><span class="stage-pill">${esc(r.stage_name || "-")}</span></td>
+                <td>${esc(r.utm_source)}</td>
+                <td>${esc((r.notes || "").substring(0, 40))}</td>
+            </tr>
+        `).join("");
+    } else if (metric === "deals") {
+        const avg = (filtered.reduce((s, r) => s + (r.win_probability || 0), 0) / filtered.length).toFixed(1);
+        const total = filtered.reduce((s, r) => s + (r.value || 0), 0);
+        summaryHtml += `<span class="summary-pill">Avg Win Prob: ${avg}%</span><span class="summary-pill">Total Pipeline: $${Math.round(total).toLocaleString()}</span>`;
+        headHtml = `<tr><th>ID</th><th>Win Prob</th><th>Deal Title</th><th>Account</th><th>Stage</th><th>Value</th><th>Resp (min)</th></tr>`;
+        bodyHtml = filtered.map(r => `
+            <tr onclick="openDetailModal('crm', ${r.id})">
+                <td>${r.id}</td>
+                <td>${scoreBadge(r.win_probability, "", false, "%")}</td>
+                <td><b>${esc(r.title)}</b></td>
+                <td>${esc(r.account_name || "#" + r.account_id)}</td>
+                <td><span class="stage-pill">${esc(r.stage_name || "-")}</span></td>
+                <td>$${Math.round(r.value).toLocaleString()}</td>
+                <td>${Math.round(r.response_time_minutes)}</td>
+            </tr>
+        `).join("");
+    } else if (metric === "tickets") {
+        const avg = (filtered.reduce((s, r) => s + (r.urgency_score || 0), 0) / filtered.length).toFixed(1);
+        summaryHtml += `<span class="summary-pill">Avg Urgency: ${avg}</span>`;
+        headHtml = `<tr><th>ID</th><th>Urgency</th><th>Subject</th><th>Account</th><th>Priority</th><th>Status</th><th>Category</th></tr>`;
+        bodyHtml = filtered.map(r => `
+            <tr onclick="openDetailModal('tickets', ${r.id})">
+                <td>${r.id}</td>
+                <td>${scoreBadge(r.urgency_score, "", true)}</td>
+                <td><b>${esc(r.subject)}</b></td>
+                <td>${esc(r.account_name || "#" + r.account_id)}</td>
+                <td>${esc(r.priority)}</td>
+                <td>${statusPill(r.status)}</td>
+                <td>${esc(r.category_tag)}</td>
+            </tr>
+        `).join("");
+    } else if (metric === "projects") {
+        const avg = (filtered.reduce((s, r) => s + (r.health_score || 0), 0) / filtered.length).toFixed(1);
+        const total = filtered.reduce((s, r) => s + (r.budget || 0), 0);
+        summaryHtml += `<span class="summary-pill">Avg Health: ${avg}</span><span class="summary-pill">Total Budget: $${Math.round(total).toLocaleString()}</span>`;
+        headHtml = `<tr><th>ID</th><th>Health</th><th>Project Title</th><th>Account</th><th>Status</th><th>Budget</th></tr>`;
+        bodyHtml = filtered.map(r => `
+            <tr onclick="openDetailModal('projects', ${r.id})">
+                <td>${r.id}</td>
+                <td>${scoreBadge(r.health_score)}</td>
+                <td><b>${esc(r.title)}</b></td>
+                <td>${esc(r.account_name || "#" + r.account_id)}</td>
+                <td>${statusPill(r.status)}</td>
+                <td>$${Math.round(r.budget).toLocaleString()}</td>
+            </tr>
+        `).join("");
+    } else if (metric === "orders") {
+        const avg = (filtered.reduce((s, r) => s + (r.order_score || 0), 0) / filtered.length).toFixed(1);
+        const total = filtered.reduce((s, r) => s + (r.amount || 0), 0);
+        summaryHtml += `<span class="summary-pill">Avg Order Score: ${avg}</span><span class="summary-pill">Total Value: $${Math.round(total).toLocaleString()}</span>`;
+        headHtml = `<tr><th>ID</th><th>Score</th><th>Invoice #</th><th>Account</th><th>Amount</th><th>Status</th><th>Margin %</th><th>Due Date</th></tr>`;
+        bodyHtml = filtered.map(r => `
+            <tr onclick="openDetailModal('finance', ${r.id})">
+                <td>${r.id}</td>
+                <td>${scoreBadge(r.order_score)}</td>
+                <td><b>${esc(r.invoice_number)}</b></td>
+                <td>${esc(r.account_name || "#" + r.account_id)}</td>
+                <td>$${Math.round(r.amount).toLocaleString()}</td>
+                <td>${statusPill(r.status)}</td>
+                <td>${Number(r.gross_margin_pct).toFixed(1)}%</td>
+                <td>${r.due_date ? new Date(r.due_date).toLocaleDateString() : "-"}</td>
+            </tr>
+        `).join("");
+    }
+    summaryHtml += `</div>`;
+
+    body.innerHTML = `
+        ${summaryHtml}
+        <div class="table-container">
+            <table class="dense-table">
+                <thead>${headHtml}</thead>
+                <tbody>${bodyHtml}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+async function openAccountDrilldown(metric) {
+    const sel = document.getElementById("dashboard-account-select");
+    const accountId = (sel && sel.value) ? parseInt(sel.value) : 1;
+    currentDrilldown = { metric, isAccount: true, accountId };
+    document.getElementById("drilldown-controls").style.display = "none";
+    document.getElementById("drilldown-modal").classList.add("show");
+    document.getElementById("drilldown-body").innerHTML = `<div style="padding:20px;">Loading account details...</div>`;
+
+    const data = await fetchWithAuth(`${API_BASE}/analytics/drilldown/${metric}?account_id=${accountId}`);
+    if (!data || !data.account) {
+        document.getElementById("drilldown-body").innerHTML = `<div style="padding:20px;">Failed to load account drill-down.</div>`;
+        return;
+    }
+
+    const a = data.account;
+    recordCache.deals = data.deals || [];
+    recordCache.leads = data.leads || [];
+    recordCache.tickets = data.tickets || [];
+    recordCache.projects = data.projects || [];
+    recordCache.invoices = data.orders || [];
+
+    const labels = {
+        account_health: "Health Score Breakdown",
+        account_churn: "Churn Risk Drivers",
+        account_conversion: "Conversion Likelihood Breakdown",
+        account_ltv: "Projected & Realized LTV Breakdown",
+    };
+    document.getElementById("drilldown-title").innerText = `${a.account_name} — ${labels[metric] || "Details"}`;
+    document.getElementById("drilldown-subtitle").innerText = `${a.industry || "N/A"} • ${a.employee_count} employees • Click any record below to edit & re-score`;
+
+    const miniTable = (rows, head, rowFn, emptyText) => rows.length
+        ? `<div class="table-container"><table class="dense-table"><thead>${head}</thead><tbody>${rows.map(rowFn).join("")}</tbody></table></div>`
+        : `<div style="font-size:0.8rem;color:#64748b;padding:4px 0;">${emptyText}</div>`;
+
+    document.getElementById("drilldown-body").innerHTML = `
+        <div class="drilldown-note">${esc(a.actionable_insight)}</div>
+        <div class="drilldown-summary-bar" style="margin-top:10px;">
+            ${scoreBadge(a.health_score, "Health")}
+            ${scoreBadge(a.churn_probability_pct, "Churn", true, "%")}
+            ${scoreBadge(a.conversion_score, "Conversion", false, "%")}
+            <span class="summary-pill">Realized LTV: $${Math.round(a.realized_ltv).toLocaleString()}</span>
+            <span class="summary-pill">Projected LTV: $${Math.round(a.projected_ltv).toLocaleString()}</span>
+            <span class="summary-pill">Avg Sentiment: ${a.avg_sentiment}</span>
+        </div>
+
+        <div class="drilldown-section-title">Open &amp; Historical Tickets (${(data.tickets || []).length})</div>
+        ${miniTable(
+            data.tickets || [],
+            `<tr><th>Urgency</th><th>Subject</th><th>Priority</th><th>Status</th></tr>`,
+            t => `<tr onclick="openDetailModal('tickets', ${t.id})"><td>${scoreBadge(t.urgency_score, "", true)}</td><td>${esc(t.subject)}</td><td>${esc(t.priority)}</td><td>${statusPill(t.status)}</td></tr>`,
+            "No tickets for this account."
+        )}
+
+        <div class="drilldown-section-title">Orders / Invoices (${(data.orders || []).length})</div>
+        ${miniTable(
+            data.orders || [],
+            `<tr><th>Order Score</th><th>Invoice #</th><th>Amount</th><th>Status</th><th>Margin %</th></tr>`,
+            i => `<tr onclick="openDetailModal('finance', ${i.id})"><td>${scoreBadge(i.order_score)}</td><td>${esc(i.invoice_number)}</td><td>$${Math.round(i.amount).toLocaleString()}</td><td>${statusPill(i.status)}</td><td>${Number(i.gross_margin_pct).toFixed(1)}%</td></tr>`,
+            "No orders for this account."
+        )}
+
+        <div class="drilldown-section-title">CRM Deals (${(data.deals || []).length})</div>
+        ${miniTable(
+            data.deals || [],
+            `<tr><th>Win Prob</th><th>Title</th><th>Stage</th><th>Value</th></tr>`,
+            d => `<tr onclick="openDetailModal('crm', ${d.id})"><td>${scoreBadge(d.win_probability, "", false, "%")}</td><td>${esc(d.title)}</td><td><span class="stage-pill">${esc(d.stage_name || "-")}</span></td><td>$${Math.round(d.value).toLocaleString()}</td></tr>`,
+            "No deals for this account."
+        )}
+
+        <div class="drilldown-section-title">Marketing Leads (${(data.leads || []).length})</div>
+        ${miniTable(
+            data.leads || [],
+            `<tr><th>Lead Score</th><th>Email</th><th>Source</th><th>Stage</th></tr>`,
+            l => `<tr onclick="openDetailModal('marketing', ${l.id})"><td>${scoreBadge(l.lead_score)}</td><td>${esc(l.email)}</td><td>${esc(l.utm_source)}</td><td><span class="stage-pill">${esc(l.stage_name || "-")}</span></td></tr>`,
+            "No leads for this account."
+        )}
+
+        <div class="drilldown-section-title">Projects (${(data.projects || []).length})</div>
+        ${miniTable(
+            data.projects || [],
+            `<tr><th>Health</th><th>Title</th><th>Status</th><th>Budget</th></tr>`,
+            p => `<tr onclick="openDetailModal('projects', ${p.id})"><td>${scoreBadge(p.health_score)}</td><td>${esc(p.title)}</td><td>${statusPill(p.status)}</td><td>$${Math.round(p.budget).toLocaleString()}</td></tr>`,
+            "No projects for this account."
+        )}
+    `;
+}
+
+function inspectAccountFromDrilldown(accountId) {
+    const sel = document.getElementById("dashboard-account-select");
+    if (sel) sel.value = String(accountId);
+    loadAccountHealth();
+    openAccountDrilldown("account_health");
+}
+
+function jumpFromDrilldown() {
+    if (!currentDrilldown) return;
+    const modMap = { leads: "marketing", deals: "crm", tickets: "tickets", projects: "projects", orders: "finance" };
+    const tab = modMap[currentDrilldown.metric];
+    closeDrilldownModal();
+    if (tab) switchTab(tab);
+}
+
+function closeDrilldownModal() {
+    document.getElementById("drilldown-modal").classList.remove("show");
+    currentDrilldown = null;
 }
 
 // --- Unified Module View (Kanban + Grid + Funnel Switcher) ---
@@ -730,8 +1181,18 @@ async function saveDetailModal() {
     });
     if (res) {
         closeDetailModal();
-        if (moduleType === "finance") loadInvoices();
-        else loadModuleView(moduleType);
+        const activeTab = document.querySelector(".workspace.active").id;
+        if (activeTab === "dashboard") {
+            loadAnalytics();
+            if (currentDrilldown) {
+                if (currentDrilldown.isAccount) openAccountDrilldown(currentDrilldown.metric);
+                else fetchDrilldownData();
+            }
+        } else if (moduleType === "finance") {
+            loadInvoices();
+        } else {
+            loadModuleView(moduleType);
+        }
     }
 }
 

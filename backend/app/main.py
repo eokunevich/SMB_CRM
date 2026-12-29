@@ -423,7 +423,120 @@ def update_lead(lead_id: int, lead_update: schemas.MarketingLeadUpdate, db: Sess
 @app.get("/api/analytics/correlations", dependencies=[Depends(auth.has_permission("admin.read"))])
 def get_correlations():
     insights = analytics_engine.calculate_correlations()
-    return {"insights": insights}
+    structured = []
+    for text in insights:
+        lower = text.lower()
+        if "response time vs win rate" in lower:
+            metric = "deals"
+        elif "tickets vs payment delay" in lower:
+            metric = "tickets"
+        elif "project sentiment vs margin" in lower:
+            metric = "projects"
+        elif "account size vs order value" in lower:
+            metric = "orders"
+        else:
+            metric = "deals"
+        structured.append({"text": text, "drilldown_metric": metric})
+    return {"insights": insights, "items": structured}
+
+@app.get("/api/analytics/trends", dependencies=[Depends(auth.has_permission("crm.read"))])
+def get_trends(months: int = Query(default=6, ge=3, le=24)):
+    return analytics_engine.calculate_trends(months=months)
+
+@app.get("/api/analytics/exceptions", dependencies=[Depends(auth.has_permission("crm.read"))])
+def get_exceptions():
+    return analytics_engine.calculate_exceptions_summary()
+
+@app.get("/api/analytics/drilldown/{metric}", dependencies=[Depends(auth.has_permission("crm.read"))])
+def get_drilldown(
+    metric: str,
+    account_id: Optional[int] = None,
+    exceptions_only: bool = False,
+    db: Session = Depends(get_db),
+):
+    stages_by_id = _stage_map(db)
+
+    if metric == "at_risk_accounts":
+        rows = analytics_engine.calculate_all_account_health_rows()
+        if exceptions_only:
+            rows = [r for r in rows if r["is_exception"]]
+        rows.sort(key=lambda r: r["health_score"])
+        return {"metric": metric, "title": "Accounts Health & Churn Exceptions", "rows": rows}
+
+    if metric in ("account_health", "account_churn", "account_conversion", "account_ltv"):
+        if not account_id:
+            raise HTTPException(status_code=400, detail="account_id is required")
+        health = analytics_engine.calculate_account_health(account_id)
+        if "error" in health:
+            raise HTTPException(status_code=404, detail="Account not found")
+        deals = [_enrich_deal(d, stages_by_id) for d in db.query(models.Deal).options(joinedload(models.Deal.account)).filter(models.Deal.account_id == account_id).all()]
+        leads = [_enrich_lead(l, stages_by_id) for l in db.query(models.MarketingLead).options(joinedload(models.MarketingLead.account)).filter(models.MarketingLead.account_id == account_id).all()]
+        tickets = [_enrich_ticket(t, stages_by_id) for t in db.query(models.Ticket).options(joinedload(models.Ticket.account)).filter(models.Ticket.account_id == account_id).all()]
+        projects = [_enrich_project(p, stages_by_id) for p in db.query(models.Project).options(joinedload(models.Project.account)).filter(models.Project.account_id == account_id).all()]
+        orders = [_enrich_invoice(i) for i in db.query(models.Invoice).options(joinedload(models.Invoice.account), joinedload(models.Invoice.deal)).filter(models.Invoice.account_id == account_id).all()]
+        return {
+            "metric": metric,
+            "account": health,
+            "deals": deals,
+            "leads": leads,
+            "tickets": tickets,
+            "projects": projects,
+            "orders": orders,
+        }
+
+    if metric == "leads":
+        rows = [_enrich_lead(l, stages_by_id) for l in db.query(models.MarketingLead).options(joinedload(models.MarketingLead.account)).all()]
+        if account_id:
+            rows = [r for r in rows if r["account_id"] == account_id]
+        if exceptions_only:
+            rows = [r for r in rows if (r["lead_score"] or 0) < 60]
+        rows.sort(key=lambda r: r["lead_score"] if r["lead_score"] is not None else 999)
+        return {"metric": metric, "title": "Marketing Leads", "rows": rows}
+
+    if metric == "deals":
+        rows = [_enrich_deal(d, stages_by_id) for d in db.query(models.Deal).options(joinedload(models.Deal.account)).all()]
+        if account_id:
+            rows = [r for r in rows if r["account_id"] == account_id]
+        if exceptions_only:
+            rows = [
+                r for r in rows
+                if r["stage_name"] not in ("Closed Won", "Closed Lost")
+                and ((r["win_probability"] or 0) < 50 or (r["response_time_minutes"] or 0) > 60)
+            ]
+        rows.sort(key=lambda r: r["win_probability"] if r["win_probability"] is not None else 999)
+        return {"metric": metric, "title": "CRM Deals", "rows": rows}
+
+    if metric == "tickets":
+        rows = [_enrich_ticket(t, stages_by_id) for t in db.query(models.Ticket).options(joinedload(models.Ticket.account)).all()]
+        if account_id:
+            rows = [r for r in rows if r["account_id"] == account_id]
+        if exceptions_only:
+            rows = [
+                r for r in rows
+                if r["status"] == "Open" and ((r["urgency_score"] or 0) >= 75 or r["priority"] in ("High", "Urgent"))
+            ]
+        rows.sort(key=lambda r: -(r["urgency_score"] if r["urgency_score"] is not None else -1))
+        return {"metric": metric, "title": "Support Tickets", "rows": rows}
+
+    if metric == "projects":
+        rows = [_enrich_project(p, stages_by_id) for p in db.query(models.Project).options(joinedload(models.Project.account)).all()]
+        if account_id:
+            rows = [r for r in rows if r["account_id"] == account_id]
+        if exceptions_only:
+            rows = [r for r in rows if r["status"] == "At Risk" or (r["health_score"] or 100) < 55]
+        rows.sort(key=lambda r: r["health_score"] if r["health_score"] is not None else 999)
+        return {"metric": metric, "title": "Projects", "rows": rows}
+
+    if metric == "orders":
+        rows = [_enrich_invoice(i) for i in db.query(models.Invoice).options(joinedload(models.Invoice.account), joinedload(models.Invoice.deal)).all()]
+        if account_id:
+            rows = [r for r in rows if r["account_id"] == account_id]
+        if exceptions_only:
+            rows = [r for r in rows if r["status"] == "Overdue" or (r["order_score"] or 100) < 50]
+        rows.sort(key=lambda r: r["order_score"] if r["order_score"] is not None else 999)
+        return {"metric": metric, "title": "Finance Orders / Invoices", "rows": rows}
+
+    raise HTTPException(status_code=404, detail=f"Unknown metric: {metric}")
 
 @app.get("/api/analytics/summary", dependencies=[Depends(auth.has_permission("crm.read"))])
 def get_analytics_summary(db: Session = Depends(get_db)):

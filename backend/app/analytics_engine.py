@@ -340,3 +340,288 @@ def calculate_order_score(account_id: int, amount: float, status: str, gross_mar
         score -= 20.0
 
     return round(max(5.0, min(100.0, score)), 1)
+
+
+def _month_keys(months: int = 6):
+    months = max(3, min(24, int(months or 6)))
+    now = pd.Timestamp.now().to_period("M")
+    periods = [now - i for i in range(months - 1, -1, -1)]
+    return [(str(p), p.strftime("%b %y")) for p in periods]
+
+
+def _delta_info(values, lower_is_better: bool = False):
+    clean = [v for v in values if v is not None]
+    if len(clean) < 2:
+        curr = clean[-1] if clean else 0.0
+        return {"current": round(float(curr), 1), "previous": None, "delta": 0.0, "direction": "flat", "sentiment": "neutral"}
+    curr = float(values[-1] if values[-1] is not None else clean[-1])
+    prev = float(values[-2] if values[-2] is not None else clean[-2])
+    delta = round(curr - prev, 1)
+    direction = "up" if delta > 0.05 else "down" if delta < -0.05 else "flat"
+    if direction == "flat":
+        sentiment = "neutral"
+    elif (direction == "up" and not lower_is_better) or (direction == "down" and lower_is_better):
+        sentiment = "good"
+    else:
+        sentiment = "bad"
+    return {"current": round(curr, 1), "previous": round(prev, 1), "delta": delta, "direction": direction, "sentiment": sentiment}
+
+
+def calculate_trends(months: int = 6):
+    buckets = _month_keys(months)
+    keys = [b[0] for b in buckets]
+    labels = [b[1] for b in buckets]
+
+    # Leads trend
+    leads_df = get_data("SELECT created_at, lead_score FROM marketing_leads WHERE created_at IS NOT NULL")
+    lead_counts, lead_avg_scores = [], []
+    if not leads_df.empty:
+        leads_df["ym"] = pd.to_datetime(leads_df["created_at"], errors="coerce").dt.to_period("M").astype(str)
+        grp = leads_df.groupby("ym")
+        for k in keys:
+            if k in grp.groups:
+                sub = grp.get_group(k)
+                lead_counts.append(int(len(sub)))
+                lead_avg_scores.append(round(float(sub["lead_score"].mean()), 1))
+            else:
+                lead_counts.append(0)
+                lead_avg_scores.append(None)
+    else:
+        lead_counts = [0] * len(keys)
+        lead_avg_scores = [None] * len(keys)
+
+    # Deals trend
+    deals_df = get_data("""
+        SELECT d.created_at, d.closed_at, d.value, d.win_probability, fs.name AS stage_name
+        FROM deals d
+        LEFT JOIN funnel_stages fs ON d.stage_id = fs.id
+    """)
+    deal_counts, deal_values, deal_avg_prob, deal_won_values = [], [], [], []
+    if not deals_df.empty:
+        deals_df["ym"] = pd.to_datetime(deals_df["created_at"], errors="coerce").dt.to_period("M").astype(str)
+        deals_df["closed_ym"] = pd.to_datetime(deals_df["closed_at"], errors="coerce").dt.to_period("M").astype(str)
+        for k in keys:
+            sub = deals_df[deals_df["ym"] == k]
+            deal_counts.append(int(len(sub)))
+            deal_values.append(round(float(sub["value"].sum()), 2) if not sub.empty else 0.0)
+            deal_avg_prob.append(round(float(sub["win_probability"].mean()), 1) if not sub.empty else None)
+            won = deals_df[(deals_df["closed_ym"] == k) & (deals_df["stage_name"] == "Closed Won")]
+            deal_won_values.append(round(float(won["value"].sum()), 2) if not won.empty else 0.0)
+    else:
+        deal_counts = [0] * len(keys)
+        deal_values = [0.0] * len(keys)
+        deal_avg_prob = [None] * len(keys)
+        deal_won_values = [0.0] * len(keys)
+
+    # Tickets trend
+    tkt_df = get_data("SELECT created_at, urgency_score, status FROM tickets WHERE created_at IS NOT NULL")
+    tkt_counts, tkt_open_counts, tkt_avg_urgency = [], [], []
+    if not tkt_df.empty:
+        tkt_df["ym"] = pd.to_datetime(tkt_df["created_at"], errors="coerce").dt.to_period("M").astype(str)
+        for k in keys:
+            sub = tkt_df[tkt_df["ym"] == k]
+            tkt_counts.append(int(len(sub)))
+            tkt_open_counts.append(int((sub["status"] == "Open").sum()))
+            tkt_avg_urgency.append(round(float(sub["urgency_score"].mean()), 1) if not sub.empty else None)
+    else:
+        tkt_counts = [0] * len(keys)
+        tkt_open_counts = [0] * len(keys)
+        tkt_avg_urgency = [None] * len(keys)
+
+    # Orders / Invoices trend (bucketed by due_date)
+    inv_df = get_data("SELECT due_date, amount, status, gross_margin_pct, order_score FROM invoices WHERE due_date IS NOT NULL")
+    ord_values, ord_paid_values, ord_avg_scores, ord_avg_margins, ord_counts = [], [], [], [], []
+    if not inv_df.empty:
+        inv_df["ym"] = pd.to_datetime(inv_df["due_date"], errors="coerce").dt.to_period("M").astype(str)
+        for k in keys:
+            sub = inv_df[inv_df["ym"] == k]
+            ord_counts.append(int(len(sub)))
+            ord_values.append(round(float(sub["amount"].sum()), 2) if not sub.empty else 0.0)
+            paid = sub[sub["status"] == "Paid"]
+            ord_paid_values.append(round(float(paid["amount"].sum()), 2) if not paid.empty else 0.0)
+            ord_avg_scores.append(round(float(sub["order_score"].mean()), 1) if not sub.empty else None)
+            ord_avg_margins.append(round(float(sub["gross_margin_pct"].mean()), 1) if not sub.empty else None)
+    else:
+        ord_counts = [0] * len(keys)
+        ord_values = [0.0] * len(keys)
+        ord_paid_values = [0.0] * len(keys)
+        ord_avg_scores = [None] * len(keys)
+        ord_avg_margins = [None] * len(keys)
+
+    # Project sentiment trend (proxy for project health over time)
+    pn_df = get_data("SELECT created_at, sentiment_score FROM project_notes WHERE created_at IS NOT NULL")
+    proj_sentiment_idx = []
+    if not pn_df.empty:
+        pn_df["ym"] = pd.to_datetime(pn_df["created_at"], errors="coerce").dt.to_period("M").astype(str)
+        for k in keys:
+            sub = pn_df[pn_df["ym"] == k]
+            if not sub.empty:
+                # Map compound sentiment [-1, 1] -> health-style index [0, 100]
+                avg_s = float(sub["sentiment_score"].mean())
+                proj_sentiment_idx.append(round(max(0.0, min(100.0, (avg_s + 1.0) * 50.0)), 1))
+            else:
+                proj_sentiment_idx.append(None)
+    else:
+        proj_sentiment_idx = [None] * len(keys)
+
+    return {
+        "months": len(keys),
+        "keys": keys,
+        "labels": labels,
+        "series": {
+            "leads": {
+                "counts": lead_counts,
+                "avg_scores": lead_avg_scores,
+                "delta_score": _delta_info(lead_avg_scores, lower_is_better=False),
+                "delta_count": _delta_info(lead_counts, lower_is_better=False),
+            },
+            "deals": {
+                "counts": deal_counts,
+                "values": deal_values,
+                "won_values": deal_won_values,
+                "avg_scores": deal_avg_prob,
+                "delta_score": _delta_info(deal_avg_prob, lower_is_better=False),
+                "delta_value": _delta_info(deal_values, lower_is_better=False),
+            },
+            "tickets": {
+                "counts": tkt_counts,
+                "open_counts": tkt_open_counts,
+                "avg_scores": tkt_avg_urgency,
+                "delta_score": _delta_info(tkt_avg_urgency, lower_is_better=True),
+                "delta_count": _delta_info(tkt_counts, lower_is_better=True),
+            },
+            "projects": {
+                "avg_scores": proj_sentiment_idx,
+                "delta_score": _delta_info(proj_sentiment_idx, lower_is_better=False),
+            },
+            "orders": {
+                "counts": ord_counts,
+                "values": ord_values,
+                "paid_values": ord_paid_values,
+                "avg_scores": ord_avg_scores,
+                "avg_margins": ord_avg_margins,
+                "delta_score": _delta_info(ord_avg_scores, lower_is_better=False),
+                "delta_value": _delta_info(ord_values, lower_is_better=False),
+            },
+        },
+    }
+
+
+def calculate_all_account_health_rows():
+    """Bulk-compute health metrics for all accounts for exception management."""
+    accs = get_data("SELECT id, name, industry, employee_count FROM accounts")
+    if accs.empty:
+        return []
+
+    tkt = get_data("SELECT account_id, status, priority FROM tickets")
+    inv = get_data("SELECT account_id, amount, status, due_date, paid_date FROM invoices")
+    pn = get_data("""
+        SELECT p.account_id, AVG(pn.sentiment_score) AS avg_sent
+        FROM project_notes pn
+        JOIN projects p ON pn.project_id = p.id
+        GROUP BY p.account_id
+    """)
+
+    open_tkt_map, urgent_tkt_map = {}, {}
+    if not tkt.empty:
+        open_df = tkt[tkt["status"] == "Open"]
+        open_tkt_map = open_df.groupby("account_id").size().to_dict()
+        urgent_tkt_map = open_df[open_df["priority"].isin(["High", "Urgent"])].groupby("account_id").size().to_dict()
+
+    overdue_map, delay_map, ltv_map = {}, {}, {}
+    if not inv.empty:
+        overdue_map = inv[inv["status"] == "Overdue"].groupby("account_id").size().to_dict()
+        ltv_map = inv[inv["status"] == "Paid"].groupby("account_id")["amount"].sum().to_dict()
+        paid = inv.dropna(subset=["paid_date", "due_date"]).copy()
+        if not paid.empty:
+            paid["delay"] = (pd.to_datetime(paid["paid_date"]) - pd.to_datetime(paid["due_date"])).dt.days
+            delay_map = paid.groupby("account_id")["delay"].mean().to_dict()
+
+    sent_map = dict(zip(pn["account_id"], pn["avg_sent"])) if not pn.empty else {}
+
+    rows = []
+    for _, r in accs.iterrows():
+        aid = int(r["id"])
+        open_t = int(open_tkt_map.get(aid, 0))
+        urg_t = int(urgent_tkt_map.get(aid, 0))
+        ovd = int(overdue_map.get(aid, 0))
+        avg_d = float(delay_map.get(aid, 0.0))
+        avg_s = float(sent_map.get(aid, 0.0)) if pd.notna(sent_map.get(aid, 0.0)) else 0.0
+
+        churn = 12.0 + (open_t * 6.0) + (urg_t * 8.0) + (ovd * 12.0)
+        if avg_d > 10:
+            churn += min(20.0, avg_d * 0.6)
+        if avg_s < -0.1:
+            churn += abs(avg_s) * 20.0
+        elif avg_s > 0.2:
+            churn -= 6.0
+        churn = round(max(2.0, min(95.0, churn)), 1)
+        health = round(max(5.0, min(100.0, 100.0 - churn)), 1)
+        conv = calculate_conversion_from_demographics(r["industry"], r["employee_count"])
+
+        reasons = []
+        if ovd > 0:
+            reasons.append(f"{ovd} overdue order(s)")
+        if urg_t > 0:
+            reasons.append(f"{urg_t} urgent/high ticket(s)")
+        elif open_t > 0:
+            reasons.append(f"{open_t} open ticket(s)")
+        if avg_s < -0.2:
+            reasons.append("negative project sentiment")
+        if avg_d > 10:
+            reasons.append(f"{int(round(avg_d))}d avg pay delay")
+
+        rows.append({
+            "account_id": aid,
+            "account_name": r["name"],
+            "industry": r["industry"],
+            "employee_count": int(r["employee_count"] or 0),
+            "health_score": health,
+            "churn_probability_pct": churn,
+            "conversion_score": conv,
+            "open_tickets": open_t,
+            "urgent_tickets": urg_t,
+            "overdue_orders": ovd,
+            "realized_ltv": round(float(ltv_map.get(aid, 0.0)), 2),
+            "avg_sentiment": round(avg_s, 2),
+            "exception_reason": ", ".join(reasons) if reasons else "Healthy",
+            "is_exception": health < 60.0 or churn >= 45.0,
+        })
+    return rows
+
+
+def calculate_exceptions_summary():
+    acc_rows = calculate_all_account_health_rows()
+    at_risk_accounts = [a for a in acc_rows if a["is_exception"]]
+
+    inv_df = get_data("SELECT id, status, order_score FROM invoices")
+    overdue_orders = int(((inv_df["status"] == "Overdue") | (inv_df["order_score"] < 50)).sum()) if not inv_df.empty else 0
+
+    tkt_df = get_data("SELECT id, status, priority, urgency_score FROM tickets")
+    critical_tickets = int(((tkt_df["status"] == "Open") & ((tkt_df["urgency_score"] >= 75) | (tkt_df["priority"].isin(["High", "Urgent"])))).sum()) if not tkt_df.empty else 0
+
+    deals_df = get_data("""
+        SELECT d.id, d.win_probability, d.response_time_minutes, fs.name AS stage_name
+        FROM deals d LEFT JOIN funnel_stages fs ON d.stage_id = fs.id
+    """)
+    if not deals_df.empty:
+        open_d = deals_df[~deals_df["stage_name"].isin(["Closed Won", "Closed Lost"])]
+        at_risk_deals = int(((open_d["win_probability"] < 50) | (open_d["response_time_minutes"] > 60)).sum())
+    else:
+        at_risk_deals = 0
+
+    proj_df = get_data("SELECT id, status, health_score FROM projects")
+    at_risk_projects = int(((proj_df["status"] == "At Risk") | (proj_df["health_score"] < 55)).sum()) if not proj_df.empty else 0
+
+    lead_df = get_data("SELECT id, lead_score FROM marketing_leads")
+    low_leads = int((lead_df["lead_score"] < 60).sum()) if not lead_df.empty else 0
+
+    return {
+        "at_risk_accounts": len(at_risk_accounts),
+        "overdue_orders": overdue_orders,
+        "critical_tickets": critical_tickets,
+        "at_risk_deals": at_risk_deals,
+        "at_risk_projects": at_risk_projects,
+        "low_score_leads": low_leads,
+        "total_exceptions": len(at_risk_accounts) + overdue_orders + critical_tickets + at_risk_deals + at_risk_projects + low_leads,
+    }

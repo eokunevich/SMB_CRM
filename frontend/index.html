@@ -76,68 +76,173 @@
             <!-- Dashboard Workspace -->
             <section id="dashboard" class="workspace active">
                 <div class="workspace-header">
-                    <h2>Executive Analytics & Overview</h2>
+                    <div>
+                        <h2>Executive Analytics & Manage by Exception</h2>
+                        <div class="dashboard-hint">Click any exception, KPI score, chart header, or insight to inspect and act on the data behind it.</div>
+                    </div>
+                    <div class="workspace-toolbar">
+                        <div class="view-toggle" id="trend-window-toggle">
+                            <button class="active" data-months="6" onclick="setTrendMonths(6)">6M</button>
+                            <button data-months="12" onclick="setTrendMonths(12)">12M</button>
+                        </div>
+                        <button class="btn-secondary btn-sm" onclick="loadAnalytics()">Refresh</button>
+                    </div>
+                </div>
+
+                <!-- Manage By Exception Strip -->
+                <div class="section-header-row">
+                    <h3 class="section-subtitle" style="margin:0;">Exceptions Requiring Attention</h3>
+                    <span class="exception-total-pill" id="exc-total-pill">-</span>
+                </div>
+                <div class="exception-grid">
+                    <div class="exception-card exc-critical" onclick="openDrilldown('at_risk_accounts', true)">
+                        <div class="exc-count" id="exc-accounts">-</div>
+                        <div class="exc-label">At-Risk Accounts</div>
+                        <div class="exc-rule">Health &lt; 60 or Churn ≥ 45%</div>
+                    </div>
+                    <div class="exception-card exc-critical" onclick="openDrilldown('orders', true)">
+                        <div class="exc-count" id="exc-orders">-</div>
+                        <div class="exc-label">Overdue / Low Orders</div>
+                        <div class="exc-rule">Overdue or Score &lt; 50</div>
+                    </div>
+                    <div class="exception-card exc-critical" onclick="openDrilldown('tickets', true)">
+                        <div class="exc-count" id="exc-tickets">-</div>
+                        <div class="exc-label">Critical Open Tickets</div>
+                        <div class="exc-rule">High/Urgent or Urgency ≥ 75</div>
+                    </div>
+                    <div class="exception-card exc-warning" onclick="openDrilldown('deals', true)">
+                        <div class="exc-count" id="exc-deals">-</div>
+                        <div class="exc-label">At-Risk Deals</div>
+                        <div class="exc-rule">Open, Win &lt; 50% or Resp &gt; 60m</div>
+                    </div>
+                    <div class="exception-card exc-warning" onclick="openDrilldown('projects', true)">
+                        <div class="exc-count" id="exc-projects">-</div>
+                        <div class="exc-label">At-Risk Projects</div>
+                        <div class="exc-rule">At Risk or Health &lt; 55</div>
+                    </div>
+                    <div class="exception-card exc-warning" onclick="openDrilldown('leads', true)">
+                        <div class="exc-count" id="exc-leads">-</div>
+                        <div class="exc-label">Low-Score Leads</div>
+                        <div class="exc-rule">Lead Score &lt; 60</div>
+                    </div>
+                </div>
+
+                <!-- Platform-Wide Scoreboard (Clickable + Sparklines + MoM Delta) -->
+                <h3 class="section-subtitle">Platform-Wide Scoreboard <span class="subtitle-tip">(Click any card for backing records)</span></h3>
+                <div class="kpi-grid kpi-grid-compact">
+                    <div class="kpi-card clickable-card" onclick="openDrilldown('leads', false)">
+                        <div class="kpi-title-row">
+                            <span class="kpi-title">Avg Lead Score</span>
+                            <span class="trend-delta" id="delta-leads">-</span>
+                        </div>
+                        <div class="kpi-value" id="summary-lead-score">-</div>
+                        <div class="sparkline-slot" id="spark-leads"></div>
+                        <div class="kpi-sub" id="summary-lead-count">-</div>
+                    </div>
+                    <div class="kpi-card clickable-card" onclick="openDrilldown('deals', false)">
+                        <div class="kpi-title-row">
+                            <span class="kpi-title">Avg Win Probability</span>
+                            <span class="trend-delta" id="delta-deals">-</span>
+                        </div>
+                        <div class="kpi-value" id="summary-win-prob">-</div>
+                        <div class="sparkline-slot" id="spark-deals"></div>
+                        <div class="kpi-sub" id="summary-deal-count">-</div>
+                    </div>
+                    <div class="kpi-card clickable-card" onclick="openDrilldown('tickets', false)">
+                        <div class="kpi-title-row">
+                            <span class="kpi-title">Avg Ticket Urgency</span>
+                            <span class="trend-delta" id="delta-tickets">-</span>
+                        </div>
+                        <div class="kpi-value" id="summary-urgency">-</div>
+                        <div class="sparkline-slot" id="spark-tickets"></div>
+                        <div class="kpi-sub" id="summary-ticket-count">-</div>
+                    </div>
+                    <div class="kpi-card clickable-card" onclick="openDrilldown('projects', false)">
+                        <div class="kpi-title-row">
+                            <span class="kpi-title">Avg Project Health</span>
+                            <span class="trend-delta" id="delta-projects">-</span>
+                        </div>
+                        <div class="kpi-value" id="summary-project-health">-</div>
+                        <div class="sparkline-slot" id="spark-projects"></div>
+                        <div class="kpi-sub" id="summary-project-count">-</div>
+                    </div>
+                    <div class="kpi-card clickable-card" onclick="openDrilldown('orders', false)">
+                        <div class="kpi-title-row">
+                            <span class="kpi-title">Avg Order Score</span>
+                            <span class="trend-delta" id="delta-orders">-</span>
+                        </div>
+                        <div class="kpi-value" id="summary-order-score">-</div>
+                        <div class="sparkline-slot" id="spark-orders"></div>
+                        <div class="kpi-sub" id="summary-order-count">-</div>
+                    </div>
+                </div>
+
+                <!-- Trend Charts Grid -->
+                <h3 class="section-subtitle">Performance Trends <span class="subtitle-tip" id="trends-window-label">(Last 6 Months)</span></h3>
+                <div class="trends-grid">
+                    <div class="trend-card clickable-card" onclick="openDrilldown('deals', false)">
+                        <div class="trend-card-header">
+                            <span>Pipeline &amp; Closed-Won Revenue</span>
+                            <span class="trend-legend"><i class="leg-bar"></i> Pipeline <i class="leg-line" style="background:#16a34a;"></i> Won</span>
+                        </div>
+                        <div class="trend-chart-slot" id="chart-deals"></div>
+                    </div>
+                    <div class="trend-card clickable-card" onclick="openDrilldown('leads', false)">
+                        <div class="trend-card-header">
+                            <span>Marketing Leads &amp; Avg Score</span>
+                            <span class="trend-legend"><i class="leg-bar"></i> Leads <i class="leg-line" style="background:#006494;"></i> Score</span>
+                        </div>
+                        <div class="trend-chart-slot" id="chart-leads"></div>
+                    </div>
+                    <div class="trend-card clickable-card" onclick="openDrilldown('tickets', false)">
+                        <div class="trend-card-header">
+                            <span>Support Tickets &amp; Avg Urgency</span>
+                            <span class="trend-legend"><i class="leg-bar"></i> Tickets <i class="leg-line" style="background:#dc2626;"></i> Urgency</span>
+                        </div>
+                        <div class="trend-chart-slot" id="chart-tickets"></div>
+                    </div>
+                    <div class="trend-card clickable-card" onclick="openDrilldown('orders', false)">
+                        <div class="trend-card-header">
+                            <span>Orders Value &amp; Avg Order Score</span>
+                            <span class="trend-legend"><i class="leg-bar"></i> Billed <i class="leg-line" style="background:#d97706;"></i> Score</span>
+                        </div>
+                        <div class="trend-chart-slot" id="chart-orders"></div>
+                    </div>
+                </div>
+
+                <!-- Selected Account Health (Clickable) -->
+                <div class="section-header-row" style="margin-top: 20px;">
+                    <h3 class="section-subtitle" style="margin:0;">Selected Account Health <span class="subtitle-tip">(Click any card to inspect account data)</span></h3>
                     <div class="toolbar-group">
                         <label for="dashboard-account-select">Inspect Account:</label>
                         <select id="dashboard-account-select" onchange="loadAccountHealth()"></select>
                     </div>
                 </div>
-
-                <h3 class="section-subtitle">Selected Account Health</h3>
                 <div class="kpi-grid">
-                    <div class="kpi-card">
+                    <div class="kpi-card clickable-card" onclick="openAccountDrilldown('account_health')">
                         <div class="kpi-title">Health Score</div>
                         <div class="kpi-value" id="kpi-health">-</div>
                         <div class="kpi-sub" id="kpi-health-status">-</div>
                     </div>
-                    <div class="kpi-card">
+                    <div class="kpi-card clickable-card" onclick="openAccountDrilldown('account_churn')">
                         <div class="kpi-title">Churn Risk</div>
                         <div class="kpi-value" id="kpi-churn">-</div>
                         <div class="kpi-sub" id="kpi-churn-drivers">-</div>
                     </div>
-                    <div class="kpi-card">
+                    <div class="kpi-card clickable-card" onclick="openAccountDrilldown('account_conversion')">
                         <div class="kpi-title">Conversion Likelihood</div>
                         <div class="kpi-value" id="kpi-conversion">-</div>
                         <div class="kpi-sub" id="kpi-demographics">-</div>
                     </div>
-                    <div class="kpi-card">
+                    <div class="kpi-card clickable-card" onclick="openAccountDrilldown('account_ltv')">
                         <div class="kpi-title">Projected LTV</div>
                         <div class="kpi-value" id="kpi-ltv">-</div>
                         <div class="kpi-sub" id="kpi-realized-ltv">-</div>
                     </div>
                 </div>
 
-                <h3 class="section-subtitle">Platform-Wide Scoreboard</h3>
-                <div class="kpi-grid kpi-grid-compact">
-                    <div class="kpi-card">
-                        <div class="kpi-title">Avg Lead Score</div>
-                        <div class="kpi-value" id="summary-lead-score">-</div>
-                        <div class="kpi-sub" id="summary-lead-count">-</div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-title">Avg Win Probability</div>
-                        <div class="kpi-value" id="summary-win-prob">-</div>
-                        <div class="kpi-sub" id="summary-deal-count">-</div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-title">Avg Ticket Urgency</div>
-                        <div class="kpi-value" id="summary-urgency">-</div>
-                        <div class="kpi-sub" id="summary-ticket-count">-</div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-title">Avg Project Health</div>
-                        <div class="kpi-value" id="summary-project-health">-</div>
-                        <div class="kpi-sub" id="summary-project-count">-</div>
-                    </div>
-                    <div class="kpi-card">
-                        <div class="kpi-title">Avg Order Score</div>
-                        <div class="kpi-value" id="summary-order-score">-</div>
-                        <div class="kpi-sub" id="summary-order-count">-</div>
-                    </div>
-                </div>
-
                 <div class="insights-panel">
-                    <h3>Predictive Insights Feed <button onclick="loadAnalytics()">Refresh</button></h3>
+                    <h3>Predictive Insights Feed <span class="subtitle-tip">(Click an insight to inspect its data)</span></h3>
                     <ul id="insights-list">
                         <li>Loading insights...</li>
                     </ul>
@@ -460,6 +565,31 @@
             <div class="modal-footer">
                 <button class="btn-secondary" onclick="closeNoteModal()">Cancel</button>
                 <button class="btn-primary" onclick="submitNote()">Save Note</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Dashboard Drill-Down -->
+    <div id="drilldown-modal" class="modal">
+        <div class="modal-content modal-xl">
+            <div class="modal-header">
+                <div>
+                    <h3 id="drilldown-title">Drill-Down Data</h3>
+                    <div id="drilldown-subtitle" style="font-size:0.78rem; color:#64748b; margin-top:2px;"></div>
+                </div>
+                <span class="close-btn" onclick="closeDrilldownModal()">&times;</span>
+            </div>
+            <div class="drilldown-controls" id="drilldown-controls">
+                <div class="view-toggle" id="drilldown-filter-toggle">
+                    <button class="active" data-mode="all" onclick="setDrilldownExceptionFilter(false)">All Records</button>
+                    <button data-mode="exc" onclick="setDrilldownExceptionFilter(true)">Exceptions Only</button>
+                </div>
+                <input type="text" id="drilldown-search" placeholder="Search account, title, email, invoice..." oninput="renderDrilldownRows()">
+                <button class="btn-secondary btn-sm" id="drilldown-open-module" onclick="jumpFromDrilldown()">Open Module</button>
+            </div>
+            <div class="modal-body" id="drilldown-body" style="padding-top:12px;"></div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeDrilldownModal()">Close</button>
             </div>
         </div>
     </div>

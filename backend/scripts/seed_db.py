@@ -131,6 +131,7 @@ def seed_db():
     db.commit()
 
     # Generate Accounts
+    now = datetime.now()
     accounts = []
     industries = ['Technology', 'Finance', 'Healthcare', 'Retail', 'Manufacturing', 'Other']
     for _ in range(100):
@@ -139,7 +140,7 @@ def seed_db():
             domain=faker.domain_name(),
             industry=random.choice(industries),
             employee_count=random.choice([15, 35, 65, 120, 240, 480, 750, 1200]),
-            created_at=faker.date_time_between(start_date="-18m", end_date="now"),
+            created_at=faker.date_time_between(start_date="-540d", end_date="-10d"),
         )
         db.add(acc)
         accounts.append(acc)
@@ -162,6 +163,7 @@ def seed_db():
             stage = random.choice(mkt_stages_part) if is_part else random.choice(mkt_stages)
             utm_source = random.choice(['google', 'direct', 'linkedin', 'partner', 'facebook', 'email'])
             note = random.choice(SAMPLE_LEAD_NOTES)
+            lead_created = faker.date_time_between(start_date="-350d", end_date="now")
             db.add(models.MarketingLead(
                 account_id=acc.id,
                 stage_id=stage.id,
@@ -171,6 +173,7 @@ def seed_db():
                 utm_campaign=random.choice(['q4_growth', 'enterprise_abm', 'partner_launch', 'webinar_series']),
                 notes=note,
                 lead_score=0.0,
+                created_at=lead_created,
             ))
 
         # Deals
@@ -178,8 +181,9 @@ def seed_db():
         for _ in range(random.randint(1, 3)):
             is_ent = acc.employee_count >= 240 or random.random() < 0.3
             stage = random.choice(crm_stages_ent) if is_ent else random.choice(crm_stages)
-            created = faker.date_time_between(start_date="-1y", end_date="-5d")
-            closed = created + timedelta(days=random.randint(10, 75)) if stage.name in ('Closed Won', 'Closed Lost') else None
+            created = faker.date_time_between(start_date="-350d", end_date="-5d")
+            raw_closed = created + timedelta(days=random.randint(10, 65))
+            closed = min(raw_closed, now) if stage.name in ('Closed Won', 'Closed Lost') else None
 
             # Inject realistic bias: faster response time for Won deals
             if stage.name == 'Closed Won':
@@ -208,12 +212,15 @@ def seed_db():
             # Invoices / Orders for Closed Won deals (and some Proposal/Legal Review orders)
             if stage.name == 'Closed Won' or (stage.name in ('Proposal', 'Legal Review') and random.random() < 0.35):
                 status = random.choices(['Paid', 'Pending', 'Overdue'], weights=[65, 20, 15])[0]
-                due_date = (closed or datetime.utcnow()) + timedelta(days=30)
-                paid_date = None
                 if status == 'Paid':
-                    paid_date = due_date + timedelta(days=random.randint(-7, 35))
+                    due_date = min((closed or now) + timedelta(days=30), now - timedelta(days=5))
+                    paid_date = min(due_date + timedelta(days=random.randint(-7, 35)), now)
                 elif status == 'Overdue':
-                    due_date = datetime.utcnow() - timedelta(days=random.randint(5, 45))
+                    due_date = now - timedelta(days=random.randint(5, 65))
+                    paid_date = None
+                else:
+                    due_date = now + timedelta(days=random.randint(3, 30))
+                    paid_date = None
 
                 margin = round(random.uniform(22.0, 78.0), 1)
                 inv = models.Invoice(
@@ -258,6 +265,7 @@ def seed_db():
                     raw_text=text,
                     sentiment_score=sentiment,
                     scope_creep_flag="Yes" if sentiment < -0.2 else "No",
+                    created_at=faker.date_time_between(start_date="-350d", end_date="now"),
                 ))
 
         # Tickets (correlate open tickets with payment delay)
@@ -283,6 +291,7 @@ def seed_db():
                 first_response_hours=round(random.uniform(0.5, 36.0), 1),
                 notes=random.choice(NEUTRAL_NOTES + NEGATIVE_NOTES if prio in ('High', 'Urgent') else POSITIVE_NOTES + NEUTRAL_NOTES),
                 urgency_score=0.0,
+                created_at=faker.date_time_between(start_date="-350d", end_date="now"),
             ))
 
     db.commit()
