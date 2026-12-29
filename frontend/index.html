@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SMB Operating System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Material Navigation Drawer -->
+    <nav class="drawer">
+        <div class="drawer-header">
+            <span class="material-icons-outlined logo-icon">business</span>
+            <span class="logo-text">SMB OS</span>
+        </div>
+        <ul class="drawer-menu">
+            <li class="active" data-tab="dashboard" onclick="switchTab('dashboard', this)">
+                <span class="material-icons-outlined">dashboard</span>
+                Dashboard
+            </li>
+            <li data-tab="marketing" onclick="switchTab('marketing', this)">
+                <span class="material-icons-outlined">campaign</span>
+                Marketing
+            </li>
+            <li data-tab="crm" onclick="switchTab('crm', this)">
+                <span class="material-icons-outlined">people</span>
+                CRM
+            </li>
+            <li data-tab="projects" onclick="switchTab('projects', this)">
+                <span class="material-icons-outlined">account_tree</span>
+                Projects
+            </li>
+            <li data-tab="tickets" onclick="switchTab('tickets', this)">
+                <span class="material-icons-outlined">support_agent</span>
+                Tickets
+            </li>
+            <li data-tab="finance" onclick="switchTab('finance', this)">
+                <span class="material-icons-outlined">request_quote</span>
+                Finance (Orders)
+            </li>
+            <li data-tab="settings" onclick="switchTab('settings', this)">
+                <span class="material-icons-outlined">settings</span>
+                Funnel Builder
+            </li>
+            <li data-tab="admin" onclick="switchTab('admin', this)">
+                <span class="material-icons-outlined">admin_panel_settings</span>
+                Admin (RBAC)
+            </li>
+        </ul>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+        <!-- Top App Bar -->
+        <header class="top-bar">
+            <div style="display: flex; align-items: center; gap: 20px;">
+                <div class="breadcrumbs" id="breadcrumbs">Dashboard</div>
+                <button class="btn-primary" onclick="openNewModal()" id="btn-new" style="display: none;">+ New</button>
+            </div>
+            <div class="user-profile">
+                <span class="material-icons-outlined">account_circle</span>
+                <select id="role-selector" onchange="changeRole()">
+                    <option value="admin-token">Admin Role</option>
+                    <option value="sales-token">Sales Role</option>
+                    <option value="finance-token">Finance Role</option>
+                </select>
+            </div>
+        </header>
+
+        <!-- Workspaces Container -->
+        <div class="workspaces">
+
+            <!-- Dashboard Workspace -->
+            <section id="dashboard" class="workspace active">
+                <div class="workspace-header">
+                    <h2>Executive Analytics & Overview</h2>
+                    <div class="toolbar-group">
+                        <label for="dashboard-account-select">Inspect Account:</label>
+                        <select id="dashboard-account-select" onchange="loadAccountHealth()"></select>
+                    </div>
+                </div>
+
+                <h3 class="section-subtitle">Selected Account Health</h3>
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <div class="kpi-title">Health Score</div>
+                        <div class="kpi-value" id="kpi-health">-</div>
+                        <div class="kpi-sub" id="kpi-health-status">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Churn Risk</div>
+                        <div class="kpi-value" id="kpi-churn">-</div>
+                        <div class="kpi-sub" id="kpi-churn-drivers">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Conversion Likelihood</div>
+                        <div class="kpi-value" id="kpi-conversion">-</div>
+                        <div class="kpi-sub" id="kpi-demographics">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Projected LTV</div>
+                        <div class="kpi-value" id="kpi-ltv">-</div>
+                        <div class="kpi-sub" id="kpi-realized-ltv">-</div>
+                    </div>
+                </div>
+
+                <h3 class="section-subtitle">Platform-Wide Scoreboard</h3>
+                <div class="kpi-grid kpi-grid-compact">
+                    <div class="kpi-card">
+                        <div class="kpi-title">Avg Lead Score</div>
+                        <div class="kpi-value" id="summary-lead-score">-</div>
+                        <div class="kpi-sub" id="summary-lead-count">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Avg Win Probability</div>
+                        <div class="kpi-value" id="summary-win-prob">-</div>
+                        <div class="kpi-sub" id="summary-deal-count">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Avg Ticket Urgency</div>
+                        <div class="kpi-value" id="summary-urgency">-</div>
+                        <div class="kpi-sub" id="summary-ticket-count">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Avg Project Health</div>
+                        <div class="kpi-value" id="summary-project-health">-</div>
+                        <div class="kpi-sub" id="summary-project-count">-</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title">Avg Order Score</div>
+                        <div class="kpi-value" id="summary-order-score">-</div>
+                        <div class="kpi-sub" id="summary-order-count">-</div>
+                    </div>
+                </div>
+
+                <div class="insights-panel">
+                    <h3>Predictive Insights Feed <button onclick="loadAnalytics()">Refresh</button></h3>
+                    <ul id="insights-list">
+                        <li>Loading insights...</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- Marketing Workspace -->
+            <section id="marketing" class="workspace">
+                <div class="workspace-header">
+                    <h2>Marketing & Leads</h2>
+                    <div class="workspace-toolbar">
+                        <div class="toolbar-group">
+                            <label for="mkt-funnel-select">Active Funnel:</label>
+                            <select id="mkt-funnel-select" onchange="loadModuleView('marketing')"></select>
+                        </div>
+                        <span class="summary-pill" id="mkt-summary">-</span>
+                        <div class="view-toggle">
+                            <button class="active" data-view="kanban" onclick="setModuleView('marketing', 'kanban')">Kanban</button>
+                            <button data-view="grid" onclick="setModuleView('marketing', 'grid')">Grid</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="kanban-board" id="mkt-kanban"></div>
+                <div class="table-container" id="mkt-grid-wrap" style="display: none;">
+                    <table class="dense-table" id="leads-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Lead Score</th>
+                                <th>Email</th>
+                                <th>Account</th>
+                                <th>Stage</th>
+                                <th>Source</th>
+                                <th>Campaign</th>
+                                <th>Notes</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- CRM Workspace -->
+            <section id="crm" class="workspace">
+                <div class="workspace-header">
+                    <h2>CRM Pipeline</h2>
+                    <div class="workspace-toolbar">
+                        <div class="toolbar-group">
+                            <label for="crm-funnel-select">Active Funnel:</label>
+                            <select id="crm-funnel-select" onchange="loadModuleView('crm')"></select>
+                        </div>
+                        <span class="summary-pill" id="crm-summary">-</span>
+                        <div class="view-toggle">
+                            <button class="active" data-view="kanban" onclick="setModuleView('crm', 'kanban')">Kanban</button>
+                            <button data-view="grid" onclick="setModuleView('crm', 'grid')">Grid</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="kanban-board" id="crm-kanban"></div>
+                <div class="table-container" id="crm-grid-wrap" style="display: none;">
+                    <table class="dense-table" id="deals-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Win Prob</th>
+                                <th>Deal Title</th>
+                                <th>Account</th>
+                                <th>Stage</th>
+                                <th>Value</th>
+                                <th>Resp. (min)</th>
+                                <th>Notes</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Projects Workspace -->
+            <section id="projects" class="workspace">
+                <div class="workspace-header">
+                    <h2>Projects & Notes</h2>
+                    <div class="workspace-toolbar">
+                        <div class="toolbar-group">
+                            <label for="projects-funnel-select">Active Funnel:</label>
+                            <select id="projects-funnel-select" onchange="loadModuleView('projects')"></select>
+                        </div>
+                        <span class="summary-pill" id="projects-summary">-</span>
+                        <div class="view-toggle">
+                            <button class="active" data-view="grid" onclick="setModuleView('projects', 'grid')">Grid</button>
+                            <button data-view="kanban" onclick="setModuleView('projects', 'kanban')">Kanban</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="kanban-board" id="projects-kanban" style="display: none;"></div>
+                <div class="table-container" id="projects-grid-wrap">
+                    <table class="dense-table" id="projects-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Health Score</th>
+                                <th>Account</th>
+                                <th>Title</th>
+                                <th>Stage</th>
+                                <th>Status</th>
+                                <th>Budget</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Tickets Workspace -->
+            <section id="tickets" class="workspace">
+                <div class="workspace-header">
+                    <h2>Support Tickets</h2>
+                    <div class="workspace-toolbar">
+                        <div class="toolbar-group">
+                            <label for="tickets-funnel-select">Active Funnel:</label>
+                            <select id="tickets-funnel-select" onchange="loadModuleView('tickets')"></select>
+                        </div>
+                        <span class="summary-pill" id="tickets-summary">-</span>
+                        <div class="view-toggle">
+                            <button class="active" data-view="grid" onclick="setModuleView('tickets', 'grid')">Grid</button>
+                            <button data-view="kanban" onclick="setModuleView('tickets', 'kanban')">Kanban</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="kanban-board" id="tickets-kanban" style="display: none;"></div>
+                <div class="table-container" id="tickets-grid-wrap">
+                    <table class="dense-table" id="tickets-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Urgency</th>
+                                <th>Account</th>
+                                <th>Subject</th>
+                                <th>Priority</th>
+                                <th>Stage</th>
+                                <th>Status</th>
+                                <th>Category</th>
+                                <th>First Resp (h)</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Finance Workspace -->
+            <section id="finance" class="workspace">
+                <div class="workspace-header">
+                    <h2>Finance Sync & Orders</h2>
+                    <div class="workspace-toolbar">
+                        <span class="summary-pill" id="finance-summary">-</span>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="dense-table" id="invoices-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Order Score</th>
+                                <th>Invoice #</th>
+                                <th>Account</th>
+                                <th>Linked Deal</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                                <th>Due Date</th>
+                                <th>Margin %</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Settings / Funnel Builder Workspace -->
+            <section id="settings" class="workspace">
+                <h2>Settings & Funnel Builder</h2>
+                <div class="settings-grid">
+                    <div class="card-panel">
+                        <h3 id="funnel-form-title">Create New Funnel</h3>
+                        <input type="hidden" id="edit-funnel-id">
+                        <div class="form-group">
+                            <label>Funnel Name</label>
+                            <input type="text" id="new-funnel-name" placeholder="e.g. SMB Outbound Funnel">
+                        </div>
+                        <div class="form-group">
+                            <label>Apply To Module</label>
+                            <select id="new-funnel-module">
+                                <option value="crm">CRM (Sales Deals)</option>
+                                <option value="marketing">Marketing (Leads)</option>
+                                <option value="tickets">Tickets (Customer Care)</option>
+                                <option value="projects">Projects (Delivery)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Stages (ordered top to bottom)</label>
+                            <div id="stage-builder-list" class="stage-builder-list"></div>
+                            <button type="button" class="btn-secondary btn-sm" onclick="addStageBuilderRow()" style="align-self: flex-start; margin-top: 6px;">+ Add Stage</button>
+                        </div>
+                        <div style="display: flex; gap: 10px; margin-top: 16px;">
+                            <button class="btn-primary" onclick="saveFunnel()" id="btn-save-funnel">Create Funnel</button>
+                            <button class="btn-secondary" onclick="resetFunnelForm()" id="btn-cancel-funnel" style="display: none;">Cancel Edit</button>
+                        </div>
+                    </div>
+
+                    <div class="card-panel">
+                        <h3>Active Funnels</h3>
+                        <div id="existing-funnels-list" class="funnels-list">Loading...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Admin Workspace -->
+            <section id="admin" class="workspace">
+                <h2>Admin Roles & Permissions</h2>
+                <p>Granular RBAC toggles (use the role selector in the top right to test permissions live).</p>
+                <div class="table-container">
+                    <table class="dense-table">
+                        <thead>
+                            <tr>
+                                <th>Role</th>
+                                <th>crm.read</th>
+                                <th>marketing.read</th>
+                                <th>projects.read</th>
+                                <th>support.read</th>
+                                <th>finance.read</th>
+                                <th>admin.write</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>Admin</td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                            </tr>
+                            <tr>
+                                <td>Sales</td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                            </tr>
+                            <tr>
+                                <td>Finance</td>
+                                <td><input type="checkbox" disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                                <td><input type="checkbox" checked disabled></td>
+                                <td><input type="checkbox" disabled></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- Modal for New Record -->
+    <div id="new-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modal-title">Create New</h3>
+                <span class="close-btn" onclick="closeModal()">&times;</span>
+            </div>
+            <div class="modal-body" id="modal-body"></div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+                <button class="btn-primary" onclick="submitModal()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Record / Order Details & Progression -->
+    <div id="detail-modal" class="modal">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h3 id="detail-modal-title">Record Details</h3>
+                <span class="close-btn" onclick="closeDetailModal()">&times;</span>
+            </div>
+            <div class="modal-body" id="detail-modal-body"></div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeDetailModal()">Close</button>
+                <button class="btn-primary" onclick="saveDetailModal()">Save Changes & Re-Score</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Quick Note -->
+    <div id="note-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Update Note</h3>
+                <span class="close-btn" onclick="closeNoteModal()">&times;</span>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="note-entity-id">
+                <input type="hidden" id="note-entity-type">
+                <div class="form-group">
+                    <label>Notes (affects sentiment & score)</label>
+                    <textarea id="note-text" rows="5"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeNoteModal()">Cancel</button>
+                <button class="btn-primary" onclick="submitNote()">Save Note</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
